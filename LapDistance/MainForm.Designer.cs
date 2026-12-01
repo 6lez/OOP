@@ -1,6 +1,6 @@
 ﻿namespace LapDistance
 {
-    partial class MainForm
+    public partial class MainForm : Form
     {
         /// <summary>
         ///  Required designer variable.
@@ -28,6 +28,7 @@
         /// </summary>
         private void InitializeComponent()
         {
+            components = new System.ComponentModel.Container();
             btnOpenFile = new Button();
             lblFileCaption = new Label();
             lblFileName = new Label();
@@ -68,7 +69,6 @@
             lblSummary = new Label();
             lblLapFilterCaption = new Label();
             tabService = new TabPage();
-            dgvEntities = new DataGridView();
             numFindId = new NumericUpDown();
             lblFilterResult = new Label();
             lblFindCaption = new Label();
@@ -80,6 +80,13 @@
             cmbFilter = new ComboBox();
             cmbEntityType = new ComboBox();
             lblEntityCaption = new Label();
+            lapRowBindingSource = new BindingSource(components);
+            workoutBindingSource = new BindingSource(components);
+            lapBindingSource = new BindingSource(components);
+            splitService = new SplitContainer();
+            dgvEntities = new DataGridView();
+            grpMetadata = new GroupBox();
+            txtMetadata = new TextBox();
             grpInfo.SuspendLayout();
             grpMessages.SuspendLayout();
             tabMain.SuspendLayout();
@@ -87,9 +94,17 @@
             grpLaps.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)dgvLaps).BeginInit();
             tabService.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)dgvEntities).BeginInit();
             ((System.ComponentModel.ISupportInitialize)numFindId).BeginInit();
             ((System.ComponentModel.ISupportInitialize)numMinDistance).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)lapRowBindingSource).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)workoutBindingSource).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)lapBindingSource).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)splitService).BeginInit();
+            splitService.Panel1.SuspendLayout();
+            splitService.Panel2.SuspendLayout();
+            splitService.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)dgvEntities).BeginInit();
+            grpMetadata.SuspendLayout();
             SuspendLayout();
             // 
             // btnOpenFile
@@ -509,7 +524,7 @@
             // 
             // tabService
             // 
-            tabService.Controls.Add(dgvEntities);
+            tabService.Controls.Add(splitService);
             tabService.Controls.Add(numFindId);
             tabService.Controls.Add(lblFilterResult);
             tabService.Controls.Add(lblFindCaption);
@@ -528,25 +543,6 @@
             tabService.TabIndex = 1;
             tabService.Text = "Обобщённый сервис Service<T> и фильтрация";
             tabService.UseVisualStyleBackColor = true;
-            // 
-            // dgvEntities
-            // 
-            dgvEntities.AllowUserToAddRows = false;
-            dgvEntities.AllowUserToDeleteRows = false;
-            dgvEntities.AllowUserToResizeRows = false;
-            dgvEntities.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            dgvEntities.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            dgvEntities.BackgroundColor = SystemColors.Window;
-            dgvEntities.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-            dgvEntities.Location = new Point(8, 76);
-            dgvEntities.MultiSelect = false;
-            dgvEntities.Name = "dgvEntities";
-            dgvEntities.ReadOnly = true;
-            dgvEntities.RowHeadersVisible = false;
-            dgvEntities.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            dgvEntities.Size = new Size(1036, 312);
-            dgvEntities.TabIndex = 12;
-            dgvEntities.CellDoubleClick += dgvEntities_CellDoubleClick;
             // 
             // numFindId
             // 
@@ -654,6 +650,66 @@
             lblEntityCaption.TabIndex = 0;
             lblEntityCaption.Text = "Сущность:";
             // 
+            // splitService
+            // 
+            splitService.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            splitService.Location = new Point(8, 76);
+            splitService.Name = "splitService";
+            splitService.Orientation = Orientation.Horizontal;
+            // 
+            // splitService.Panel1
+            // 
+            splitService.Panel1.Controls.Add(dgvEntities);
+            // 
+            // splitService.Panel2
+            // 
+            splitService.Panel2.Controls.Add(grpMetadata);
+            splitService.Size = new Size(1036, 312);
+            splitService.SplitterDistance = 170;
+            splitService.TabIndex = 13;
+            // 
+            // dgvEntities
+            // 
+            dgvEntities.AllowUserToAddRows = false;
+            dgvEntities.AllowUserToDeleteRows = false;
+            dgvEntities.AllowUserToResizeRows = false;
+            dgvEntities.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            dgvEntities.BackgroundColor = SystemColors.Window;
+            dgvEntities.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            dgvEntities.Dock = DockStyle.Fill;
+            dgvEntities.Location = new Point(0, 0);
+            dgvEntities.MultiSelect = false;
+            dgvEntities.Name = "dgvEntities";
+            dgvEntities.ReadOnly = true;
+            dgvEntities.RowHeadersVisible = false;
+            dgvEntities.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            dgvEntities.Size = new Size(1036, 170);
+            dgvEntities.TabIndex = 13;
+            dgvEntities.CellDoubleClick += dgvEntities_CellDoubleClick;
+            // 
+            // grpMetadata
+            // 
+            grpMetadata.Controls.Add(txtMetadata);
+            grpMetadata.Dock = DockStyle.Fill;
+            grpMetadata.Location = new Point(0, 0);
+            grpMetadata.Name = "grpMetadata";
+            grpMetadata.Size = new Size(1036, 138);
+            grpMetadata.TabIndex = 0;
+            grpMetadata.TabStop = false;
+            grpMetadata.Text = "ПР4. Метаданные столбцов, прочитанные Reflection из атрибутов модели";
+            // 
+            // txtMetadata
+            // 
+            txtMetadata.Dock = DockStyle.Fill;
+            txtMetadata.Location = new Point(3, 19);
+            txtMetadata.Multiline = true;
+            txtMetadata.Name = "txtMetadata";
+            txtMetadata.ReadOnly = true;
+            txtMetadata.ScrollBars = ScrollBars.Both;
+            txtMetadata.Size = new Size(1030, 116);
+            txtMetadata.TabIndex = 0;
+            txtMetadata.WordWrap = false;
+            // 
             // MainForm
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
@@ -686,9 +742,18 @@
             ((System.ComponentModel.ISupportInitialize)dgvLaps).EndInit();
             tabService.ResumeLayout(false);
             tabService.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)dgvEntities).EndInit();
             ((System.ComponentModel.ISupportInitialize)numFindId).EndInit();
             ((System.ComponentModel.ISupportInitialize)numMinDistance).EndInit();
+            ((System.ComponentModel.ISupportInitialize)lapRowBindingSource).EndInit();
+            ((System.ComponentModel.ISupportInitialize)workoutBindingSource).EndInit();
+            ((System.ComponentModel.ISupportInitialize)lapBindingSource).EndInit();
+            splitService.Panel1.ResumeLayout(false);
+            splitService.Panel2.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)splitService).EndInit();
+            splitService.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)dgvEntities).EndInit();
+            grpMetadata.ResumeLayout(false);
+            grpMetadata.PerformLayout();
             ResumeLayout(false);
             PerformLayout();
         }
@@ -747,6 +812,12 @@
         private Label lblFilterResult;
         private Label lblFindCaption;
         private Button btnFindById;
+        private SplitContainer splitService;
         private DataGridView dgvEntities;
+        private GroupBox grpMetadata;
+        private BindingSource lapRowBindingSource;
+        private BindingSource workoutBindingSource;
+        private BindingSource lapBindingSource;
+        private TextBox txtMetadata;
     }
 }

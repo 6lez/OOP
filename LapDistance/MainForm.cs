@@ -1,17 +1,20 @@
-﻿using LapDistance.Data;
+using System.Text.Json;
+using LapDistance.Attributes;
+using LapDistance.Data;
 using LapDistance.Models;
 using LapDistance.Services;
-using System.Data.Common;
-using System.Text.Json;
-using System.Windows.Forms;
+using LapDistance.UI;
 
 namespace LapDistance
 {
     /// <summary>
     /// Главная форма приложения: выбор JSON-файла, сохранение тренировки в базу данных,
     /// выбор ранее сохранённой тренировки, вывод общей информации и таблицы
-    /// анализа дистанции по кругам (вариант 9), а также демонстрация обобщённого
+    /// анализа дистанции по кругам (вариант 9), демонстрация обобщённого
     /// сервиса Service&lt;T&gt; и фильтрации с Predicate&lt;T&gt; (ПР3).
+    ///
+    /// Столбцы всех DataGridView создаются автоматически по атрибутам моделей
+    /// (GridConfigurator.Configure&lt;T&gt;, ПР4), данные передаются через BindingSource.
     ///
     /// Форма НЕ обращается к DbContext – только к методам Service&lt;Workout&gt; и Service&lt;Lap&gt;,
     /// которые передаются через конструктор (Dependency Injection).
@@ -48,7 +51,11 @@ namespace LapDistance
             _workoutService = workoutService;
             _lapService = lapService;
             InitializeComponent();
-            ConfigureGridColumns();
+
+            // ПР4: столбцы таблицы кругов – из атрибутов класса LapDistanceRow (Reflection),
+            // данные – через BindingSource
+            GridConfigurator.Configure<LapDistanceRow>(dgvLaps);
+            dgvLaps.DataSource = lapRowBindingSource;
         }
 
         private void MainForm_Load(object? sender, EventArgs e)
@@ -330,56 +337,6 @@ namespace LapDistance
         //  Таблица анализа дистанции по кругам (вариант 9)
         // ------------------------------------------------------------------
 
-        /// <summary>
-        /// Описывает столбцы DataGridView в соответствии с показателями варианта.
-        /// Столбцы задаются явно (AutoGenerateColumns = false), чтобы управлять
-        /// заголовками, порядком и форматом чисел.
-        /// </summary>
-        private void ConfigureGridColumns()
-        {
-            dgvLaps.AutoGenerateColumns = false;
-            dgvLaps.Columns.Clear();
-
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.Number), "№ круга", 60, DataGridViewContentAlignment.MiddleCenter));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.LapType), "Тип круга", 85));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.EndTime), "Время окончания", 95, DataGridViewContentAlignment.MiddleCenter));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.DurationText), "Длительность", 85, DataGridViewContentAlignment.MiddleCenter));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.Distance), "Дистанция, м", 95, DataGridViewContentAlignment.MiddleRight, "N0"));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.DeviationFromAverage), "Отклонение от средней, м", 110, DataGridViewContentAlignment.MiddleRight, "+#,0;−#,0;0"));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.DeviationFromAveragePercent), "Отклонение от средней, %", 110, DataGridViewContentAlignment.MiddleRight, "+0.0;−0.0;0.0"));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.DifferenceFromPrevious), "Разница с пред. кругом, м", 110, DataGridViewContentAlignment.MiddleRight, "+#,0;−#,0;0"));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.ShareOfTotal), "Доля от общей дистанции, %", 110, DataGridViewContentAlignment.MiddleRight, "0.0"));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.CumulativeDistance), "Нарастающим итогом, м", 110, DataGridViewContentAlignment.MiddleRight, "N0"));
-            dgvLaps.Columns.Add(TextColumn(nameof(LapDistanceRow.AverageSpeedKmh), "Ср. скорость, км/ч", 95, DataGridViewContentAlignment.MiddleRight, "0.00"));
-
-            var note = TextColumn(nameof(LapDistanceRow.Note), "Примечание", 160);
-            note.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            dgvLaps.Columns.Add(note);
-
-            dgvLaps.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
-            dgvLaps.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            dgvLaps.DefaultCellStyle.NullValue = "—";
-        }
-
-        private static DataGridViewTextBoxColumn TextColumn(string property, string header, int width,
-            DataGridViewContentAlignment alignment = DataGridViewContentAlignment.MiddleLeft, string? format = null)
-        {
-            var col = new DataGridViewTextBoxColumn
-            {
-                DataPropertyName = property,
-                HeaderText = header,
-                Name = "col" + property,
-                MinimumWidth = width,
-                FillWeight = width,
-                SortMode = DataGridViewColumnSortMode.NotSortable,
-                ReadOnly = true
-            };
-            col.DefaultCellStyle.Alignment = alignment;
-            if (format != null)
-                col.DefaultCellStyle.Format = format;
-            return col;
-        }
-
         /// <summary>Заполняет выпадающий список типов кругов, доступных в тренировке.</summary>
         private void SetupLapFilter(Workout workout)
         {
@@ -407,7 +364,7 @@ namespace LapDistance
         /// <summary>Выполняет анализ и выводит таблицу и сводку.</summary>
         private void ShowLapAnalysis()
         {
-            dgvLaps.DataSource = null;
+            lapRowBindingSource.DataSource = null;
             lblSummary.Text = "";
 
             if (_current == null) return;
@@ -431,8 +388,8 @@ namespace LapDistance
                 return;
             }
 
-            // --- Вывод таблицы ---
-            dgvLaps.DataSource = result.Rows;
+            // --- Вывод таблицы: данные передаются через BindingSource ---
+            lapRowBindingSource.DataSource = result.Rows;
             HighlightExtremes(result.Rows);
 
             // --- Сводка ---
@@ -491,8 +448,41 @@ namespace LapDistance
                 foreach (FilterOption<Lap> f in EntityFilters.Laps) cmbFilter.Items.Add(f);
             cmbFilter.SelectedIndex = 0;
 
-            ConfigureEntityGridColumns(isWorkout);
+            // ПР4: один механизм настройки для обеих сущностей.
+            // Столбцы создаются по атрибутам модели, таблица привязывается к BindingSource нужной сущности.
+            List<ColumnMetadata> metadata;
+            if (isWorkout)
+            {
+                metadata = GridConfigurator.Configure<Workout>(dgvEntities);
+                dgvEntities.DataSource = workoutBindingSource;
+            }
+            else
+            {
+                metadata = GridConfigurator.Configure<Lap>(dgvEntities);
+                dgvEntities.DataSource = lapBindingSource;
+            }
+            ShowColumnMetadata(isWorkout ? typeof(Workout) : typeof(Lap), metadata);
+
             RefreshEntityGrid();
+        }
+
+        /// <summary>
+        /// Показывает, что именно Reflection прочитала из модели: свойство → атрибуты → параметры столбца.
+        /// </summary>
+        private void ShowColumnMetadata(Type entityType, List<ColumnMetadata> metadata)
+        {
+            var lines = new List<string>
+            {
+                $"typeof({entityType.Name}).GetProperties() → {metadata.Count} свойств (PropertyInfo). Видимых столбцов: {metadata.Count(m => m.Visible)}."
+            };
+            foreach (ColumnMetadata m in metadata)
+            {
+                string column = m.Visible
+                    ? $"→ столбец \"{m.Title}\", ширина {(m.Width.HasValue ? m.Width + " px" : "Fill")}{(m.Format != null ? $", формат \"{m.Format}\"" : "")}"
+                    : "→ столбец скрыт";
+                lines.Add($"{m.PropertyName,-26} {m.Property.PropertyType.Name,-16} {m.AttributesSummary,-70} {column}");
+            }
+            txtMetadata.Text = string.Join(Environment.NewLine, lines);
         }
 
         private void cmbFilter_SelectedIndexChanged(object? sender, EventArgs e) => RefreshEntityGrid();
@@ -528,7 +518,7 @@ namespace LapDistance
 
                     List<Workout> result = _workoutService.Get(predicate, w => w.Laps);   // Service<Workout>.Get(Predicate<Workout>)
                     total = _workoutService.Count();
-                    dgvEntities.DataSource = result.OrderByDescending(w => w.StartTime).ToList();
+                    workoutBindingSource.DataSource = result.OrderByDescending(w => w.StartTime).ToList();
                     ShowFilterResult(result.Count, total, "тренировок", lambdaText);
                 }
                 else
@@ -540,7 +530,7 @@ namespace LapDistance
 
                     List<Lap> result = _lapService.Get(predicate, l => l.Workout!);          // Service<Lap>.Get(Predicate<Lap>)
                     total = _lapService.Count();
-                    dgvEntities.DataSource = result.OrderBy(l => l.WorkoutId).ThenBy(l => l.EndTime).ToList();
+                    lapBindingSource.DataSource = result.OrderBy(l => l.WorkoutId).ThenBy(l => l.EndTime).ToList();
                     ShowFilterResult(result.Count, total, "кругов", lambdaText);
                 }
 
@@ -570,7 +560,7 @@ namespace LapDistance
                 if (SelectedEntityIsWorkout())
                 {
                     Workout? w = _workoutService.GetById(id, w => w.Laps);
-                    dgvEntities.DataSource = w == null ? new List<Workout>() : new List<Workout> { w };
+                    workoutBindingSource.DataSource = w == null ? new List<Workout>() : new List<Workout> { w };
                     lblFilterResult.Text = w == null
                         ? $"Service<Workout>.GetById({id}) вернул null – тренировки с таким Id нет."
                         : $"Service<Workout>.GetById({id}): {w.ActivityName}, {w.StartTime:dd.MM.yyyy HH:mm}, {w.Distance:N0} м, кругов: {w.Laps.Count}.";
@@ -578,7 +568,7 @@ namespace LapDistance
                 else
                 {
                     Lap? l = _lapService.GetById(id, l => l.Workout!);
-                    dgvEntities.DataSource = l == null ? new List<Lap>() : new List<Lap> { l };
+                    lapBindingSource.DataSource = l == null ? new List<Lap>() : new List<Lap> { l };
                     lblFilterResult.Text = l == null
                         ? $"Service<Lap>.GetById({id}) вернул null – круга с таким Id нет."
                         : $"Service<Lap>.GetById({id}): круг № {l.Number} ({l.LapType}) тренировки #{l.WorkoutId}, {l.Distance:N0} м.";
@@ -608,49 +598,6 @@ namespace LapDistance
             tabMain.SelectedTab = tabLaps;
         }
 
-        /// <summary>Столбцы таблицы сущностей – свои для каждой сущности.</summary>
-        private void ConfigureEntityGridColumns(bool isWorkout)
-        {
-            dgvEntities.AutoGenerateColumns = false;
-            dgvEntities.DataSource = null;
-            dgvEntities.Columns.Clear();
-
-            if (isWorkout)
-            {
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.Id), "Id", 45, DataGridViewContentAlignment.MiddleCenter));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.StartTime), "Дата и время", 120, DataGridViewContentAlignment.MiddleCenter, "dd.MM.yyyy HH:mm"));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.ActivityName), "Вид активности", 150));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.DurationText), "Длительность", 85, DataGridViewContentAlignment.MiddleCenter));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.Distance), "Дистанция, м", 90, DataGridViewContentAlignment.MiddleRight, "N0"));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.LapCount), "Кругов", 60, DataGridViewContentAlignment.MiddleCenter));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.StepCount), "Шагов", 70, DataGridViewContentAlignment.MiddleRight, "N0"));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.AvgHeartRate), "Пульс ср.", 70, DataGridViewContentAlignment.MiddleRight, "0"));
-                dgvEntities.Columns.Add(TextColumn(nameof(Workout.Energy), "Энергия, Дж", 90, DataGridViewContentAlignment.MiddleRight, "N0"));
-                var file = TextColumn(nameof(Workout.FileName), "Файл", 160);
-                file.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-                dgvEntities.Columns.Add(file);
-            }
-            else
-            {
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.Id), "Id", 45, DataGridViewContentAlignment.MiddleCenter));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.WorkoutId), "Id трен.", 60, DataGridViewContentAlignment.MiddleCenter));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.WorkoutName), "Тренировка", 160));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.Number), "№", 45, DataGridViewContentAlignment.MiddleCenter));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.LapType), "Тип", 70));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.EndTime), "Окончание", 120, DataGridViewContentAlignment.MiddleCenter, "dd.MM.yyyy HH:mm:ss"));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.Duration), "Длительность, с", 95, DataGridViewContentAlignment.MiddleRight, "0.0"));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.Distance), "Дистанция, м", 90, DataGridViewContentAlignment.MiddleRight, "N0"));
-                dgvEntities.Columns.Add(TextColumn(nameof(Lap.AvgSpeedKmh), "Скорость, км/ч", 95, DataGridViewContentAlignment.MiddleRight, "0.00"));
-                var hr = TextColumn(nameof(Lap.AvgHeartRate), "Пульс ср.", 80, DataGridViewContentAlignment.MiddleRight, "0");
-                hr.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-                dgvEntities.Columns.Add(hr);
-            }
-
-            dgvEntities.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
-            dgvEntities.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            dgvEntities.DefaultCellStyle.NullValue = "—";
-        }
-
         // ------------------------------------------------------------------
         //  Служебные методы
         // ------------------------------------------------------------------
@@ -666,7 +613,7 @@ namespace LapDistance
             foreach (Label l in new[] { lblActivity, lblDate, lblDuration, lblDistance, lblEnergy, lblSteps, lblAscent, lblHr, lblSpeed, lblDevice })
                 l.Text = "—";
 
-            dgvLaps.DataSource = null;
+            lapRowBindingSource.DataSource = null;
             lblSummary.Text = "";
             cmbLapFilter.Items.Clear();
             cmbLapFilter.Enabled = false;

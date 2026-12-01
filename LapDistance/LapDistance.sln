@@ -5,29 +5,6 @@ VisualStudioVersion = 17.14.36203.30
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LapDistance", "LapDistance.csproj", "{4E04FE16-4571-43F9-8D5C-7C0E3635CBAC}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Models", "Models", "{36D591C7-65C7-A0D1-1CBC-10CDE441BDC8}"
-	ProjectSection(SolutionItems) = preProject
-		SuuntoWorkout.cs = SuuntoWorkout.cs
-		WorkoutWindow.cs = WorkoutWindow.cs
-	EndProjectSection
-EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Services", "Services", "{C8C8EEFB-CB91-4EFD-97CA-58B95AA171B1}"
-	ProjectSection(SolutionItems) = preProject
-		ActivityTypes.cs = ActivityTypes.cs
-		EntityFilters.cs = EntityFilters.cs
-		LapDistanceAnalyzer.cs = LapDistanceAnalyzer.cs
-		Service.cs = Service.cs
-		WorkoutMapper.cs = WorkoutMapper.cs
-		WorkoutReader.cs = WorkoutReader.cs
-	EndProjectSection
-EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Data", "Data", "{C1EC606C-909B-4C48-9736-51CED56F3752}"
-	ProjectSection(SolutionItems) = preProject
-		Lap.cs = Lap.cs
-		Workout.cs = Workout.cs
-		WorkoutContext.cs = WorkoutContext.cs
-	EndProjectSection
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU

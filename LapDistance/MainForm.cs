@@ -1,20 +1,25 @@
-using System.Text.Json;
 using LapDistance.Attributes;
 using LapDistance.Data;
-using LapDistance.Models;
 using LapDistance.Services;
+using LapDistance.Services.Readers;
 using LapDistance.UI;
 
 namespace LapDistance
 {
     /// <summary>
-    /// Главная форма приложения: выбор JSON-файла, сохранение тренировки в базу данных,
+    /// Главная форма приложения: выбор файла тренировки (JSON или FIT), сохранение тренировки в базу данных,
     /// выбор ранее сохранённой тренировки, вывод общей информации и таблицы
     /// анализа дистанции по кругам (вариант 9), демонстрация обобщённого
     /// сервиса Service&lt;T&gt; и фильтрации с Predicate&lt;T&gt; (ПР3).
     ///
     /// Столбцы всех DataGridView создаются автоматически по атрибутам моделей
     /// (GridConfigurator.Configure&lt;T&gt;, ПР4), данные передаются через BindingSource.
+    ///
+    /// Файлы читаются через интерфейс IWorkoutReader (ПР5): реализацию (JsonReader / FitReader)
+    /// подбирает WorkoutReaderFactory по расширению файла, форма о форматах ничего не знает.
+    ///
+    /// Обе таблицы снабжены фильтром «как в Excel» (UI.GridFilter): щелчок по заголовку столбца
+    /// открывает список значений с флажками, поиском и сортировкой.
     ///
     /// Форма НЕ обращается к DbContext – только к методам Service&lt;Workout&gt; и Service&lt;Lap&gt;,
     /// которые передаются через конструктор (Dependency Injection).
@@ -27,11 +32,23 @@ namespace LapDistance
         /// <summary>Тот же обобщённый сервис, но для сущности «круг».</summary>
         private readonly Service<Lap> _lapService;
 
-        /// <summary>Текущая отображаемая тренировка (из JSON или из БД).</summary>
+        /// <summary>Фабрика читателей файлов (ПР5): по расширению выбирает IWorkoutReader.</summary>
+        private readonly WorkoutReaderFactory _readerFactory;
+
+        /// <summary>Текущая отображаемая тренировка (из файла или из БД).</summary>
         private Workout? _current;
 
-        /// <summary>Откуда получена текущая тренировка: true – из базы данных, false – из JSON-файла.</summary>
+        /// <summary>Откуда получена текущая тренировка: true – из базы данных, false – из файла.</summary>
         private bool _currentFromDatabase;
+
+        /// <summary>Формат файла, из которого прочитана текущая тренировка («JSON», «FIT»).</summary>
+        private string _currentFormat = "";
+
+        /// <summary>Фильтр «как в Excel» для таблицы кругов (вкладка 1).</summary>
+        private readonly GridFilter _lapGridFilter;
+
+        /// <summary>Фильтр «как в Excel» для таблицы сущностей (вкладка Service&lt;T&gt;).</summary>
+        private readonly GridFilter _entityGridFilter;
 
         /// <summary>Элемент выпадающего списка выбора кругов.</summary>
         private sealed record LapFilterItem(LapFilter Filter, string Title)
@@ -45,17 +62,31 @@ namespace LapDistance
             public override string ToString() => Title;
         }
 
-        /// <summary>Конструктор. Оба сервиса подставляет контейнер DI (см. Program.cs).</summary>
-        public MainForm(Service<Workout> workoutService, Service<Lap> lapService)
+        /// <summary>Конструктор. Сервисы и фабрику читателей подставляет контейнер DI (см. Program.cs).</summary>
+        public MainForm(Service<Workout> workoutService, Service<Lap> lapService, WorkoutReaderFactory readerFactory)
         {
             _workoutService = workoutService;
             _lapService = lapService;
+            _readerFactory = readerFactory;
             InitializeComponent();
+
+            // ПР5: список форматов в диалоге открытия файла определяется фабрикой, а не формой
+            openFileDialog.Filter = _readerFactory.FileDialogFilter;
 
             // ПР4: столбцы таблицы кругов – из атрибутов класса LapDistanceRow (Reflection),
             // данные – через BindingSource
             GridConfigurator.Configure<LapDistanceRow>(dgvLaps);
             dgvLaps.DataSource = lapRowBindingSource;
+
+            // Фильтры «как в Excel»: данные в BindingSource теперь кладёт GridFilter.SetData(...)
+            _lapGridFilter = new GridFilter(dgvLaps);
+            _lapGridFilter.Changed += (_, _) => ShowGridFilterInfo(_lapGridFilter, "кругов");
+            _entityGridFilter = new GridFilter(dgvEntities);
+            _entityGridFilter.Changed += (_, _) => ShowGridFilterInfo(_entityGridFilter, "строк");
+
+            // Подсветка самого длинного/короткого круга – после каждой привязки данных
+            // (фильтрация и сортировка меняют порядок строк, поэтому не по индексам, а по объекту строки)
+            dgvLaps.DataBindingComplete += (_, _) => HighlightExtremes();
         }
 
         private void MainForm_Load(object? sender, EventArgs e)
@@ -63,12 +94,12 @@ namespace LapDistance
             RefreshSavedWorkouts();
             SetupEntityTab();
             string? dbPath = SafeGetDatabasePath();
-            ShowInfo("Выберите JSON-файл тренировки или загрузите ранее сохранённую тренировку из базы данных." +
+            ShowInfo("Выберите файл тренировки (Suunto JSON или Garmin FIT) или загрузите ранее сохранённую тренировку из базы данных." +
                      (dbPath != null ? Environment.NewLine + "База данных: " + dbPath : ""));
         }
 
         // ------------------------------------------------------------------
-        //  1. Загрузка JSON-файла (практическая работа № 1)
+        //  1. Загрузка файла тренировки (ПР1 – JSON, ПР5 – любой формат через IWorkoutReader)
         // ------------------------------------------------------------------
 
         private void btnOpenFile_Click(object? sender, EventArgs e)
@@ -79,18 +110,31 @@ namespace LapDistance
             LoadWorkoutFromFile(openFileDialog.FileName);
         }
 
-        /// <summary>Читает файл, десериализует его и выводит тренировку на форму.</summary>
+        /// <summary>
+        /// Читает файл через IWorkoutReader и выводит тренировку на форму.
+        /// Код одинаков для JSON и FIT: формат определяет фабрика, а не форма.
+        /// </summary>
         private void LoadWorkoutFromFile(string path)
         {
             lblFileName.Text = Path.GetFileName(path);
             lblFileName.ForeColor = SystemColors.ControlText;
             ClearWorkoutView();
 
-            SuuntoWorkoutFile file;
+            WorkoutData data;
             try
             {
                 Cursor = Cursors.WaitCursor;
-                file = WorkoutReader.Load(path);
+
+                // 1. Фабрика выбирает реализацию по расширению файла (.json -> JsonReader, .fit -> FitReader)
+                IWorkoutReader reader = _readerFactory.Create(path);
+
+                // 2. Чтение через интерфейс: форма не знает, какой класс работает на самом деле
+                data = reader.Read(path);
+            }
+            catch (NotSupportedException ex)
+            {
+                ShowError(ex.Message);
+                return;
             }
             catch (FileNotFoundException)
             {
@@ -107,14 +151,9 @@ namespace LapDistance
                 ShowError($"Не удалось прочитать файл. {ex.Message}");
                 return;
             }
-            catch (JsonException ex)
-            {
-                ShowError("Содержимое файла имеет некорректный формат JSON." + Environment.NewLine + ex.Message);
-                return;
-            }
             catch (InvalidWorkoutFileException ex)
             {
-                ShowError("Файл не является файлом тренировки Suunto. " + ex.Message);
+                ShowError("Некорректный файл тренировки. " + ex.Message);
                 return;
             }
             catch (Exception ex)
@@ -127,9 +166,9 @@ namespace LapDistance
                 Cursor = Cursors.Default;
             }
 
-            // JSON -> объект Workout (общая информация + круги для варианта 9)
-            Workout workout = WorkoutMapper.FromJson(file, Path.GetFileName(path));
-            ShowWorkout(workout, fromDatabase: false);
+            // 3. Результат чтения одинаков для всех форматов: Workout + список Lap
+            _currentFormat = data.Format;
+            ShowWorkout(data.Workout, fromDatabase: false);
         }
 
         // ------------------------------------------------------------------
@@ -270,7 +309,7 @@ namespace LapDistance
         }
 
         // ------------------------------------------------------------------
-        //  Отображение тренировки (общий код для JSON и БД)
+        //  Отображение тренировки (общий код для файлов любого формата и БД)
         // ------------------------------------------------------------------
 
         private void ShowWorkout(Workout workout, bool fromDatabase)
@@ -280,7 +319,7 @@ namespace LapDistance
 
             lblDataSource.Text = fromDatabase
                 ? $"Источник: база данных (Id = {workout.Id})"
-                : "Источник: JSON-файл (в базу не сохранено)";
+                : $"Источник: {_currentFormat}-файл (в базу не сохранено)";
             lblDataSource.ForeColor = fromDatabase ? Color.SeaGreen : Color.DarkOrange;
 
             // Сохранять можно только тренировку, загруженную из файла
@@ -320,9 +359,15 @@ namespace LapDistance
                 ? $"{w.AvgSpeed.Value * 3.6:0.00} км/ч ({FormatPace(w.AvgSpeed.Value)} /км)"
                 : "—";
 
-            lblDevice.Text = w.DeviceName != null
-                ? $"Suunto {w.DeviceName} (S/N {w.DeviceSerial}, ПО {w.DeviceSoftware ?? "?"})"
-                : "—";
+            if (w.DeviceName == null)
+                lblDevice.Text = "—";
+            else
+            {
+                var details = new List<string>();
+                if (!string.IsNullOrEmpty(w.DeviceSerial)) details.Add($"S/N {w.DeviceSerial}");
+                if (!string.IsNullOrEmpty(w.DeviceSoftware)) details.Add($"ПО {w.DeviceSoftware}");
+                lblDevice.Text = details.Count > 0 ? $"{w.DeviceName} ({string.Join(", ", details)})" : w.DeviceName;
+            }
         }
 
         /// <summary>Темп (мин:сс на км) по скорости в м/с.</summary>
@@ -364,7 +409,7 @@ namespace LapDistance
         /// <summary>Выполняет анализ и выводит таблицу и сводку.</summary>
         private void ShowLapAnalysis()
         {
-            lapRowBindingSource.DataSource = null;
+            _lapGridFilter.SetData(null);
             lblSummary.Text = "";
 
             if (_current == null) return;
@@ -372,7 +417,7 @@ namespace LapDistance
             // --- Проверка наличия данных, необходимых для варианта ---
             if (_current.Laps.Count == 0)
             {
-                ShowWarning($"В выбранной тренировке ({_current.ActivityName}) нет кругов: раздел \"Windows\" не содержит " +
+                ShowWarning($"В выбранной тренировке ({_current.ActivityName}) нет кругов: файл не содержит " +
                             "записей типа Lap или Autolap с дистанцией. Данные для анализа дистанции по кругам отсутствуют." +
                             (_current.Distance <= 0 ? " Дистанция в этой тренировке также не измерялась." : "") +
                             (_currentFromDatabase ? "" : " Общую информацию при этом можно сохранить в базу данных."));
@@ -388,9 +433,8 @@ namespace LapDistance
                 return;
             }
 
-            // --- Вывод таблицы: данные передаются через BindingSource ---
-            lapRowBindingSource.DataSource = result.Rows;
-            HighlightExtremes(result.Rows);
+            // --- Вывод таблицы: данные передаются через BindingSource (GridFilter кладёт их в lapRowBindingSource) ---
+            _lapGridFilter.SetData(result.Rows);
 
             // --- Сводка ---
             LapDistanceSummary s = result.Summary!;
@@ -399,7 +443,7 @@ namespace LapDistance
                 $"Самый длинный круг: № {s.MaxLapNumber} – {s.MaxDistance:N0} м.  Самый короткий круг: № {s.MinLapNumber} – {s.MinDistance:N0} м.  " +
                 $"Размах (макс − мин): {s.Spread:N0} м ({s.SpreadPercent:0.0} % от средней).  Ср. кв. отклонение: {s.StdDeviation:N0} м.";
 
-            string info = (_currentFromDatabase ? "Данные прочитаны из базы данных. " : "Данные прочитаны из JSON-файла. ") +
+            string info = (_currentFromDatabase ? "Данные прочитаны из базы данных. " : $"Данные прочитаны из {_currentFormat}-файла. ") +
                           $"Показано кругов: {s.Count}.";
             if (filter == LapFilter.All)
                 info += " Внимание: ручные круги и автокруги описывают одну и ту же дистанцию, поэтому при совместном просмотре суммы дублируются.";
@@ -411,16 +455,31 @@ namespace LapDistance
         }
 
         /// <summary>Подсвечивает строки с максимальной и минимальной дистанцией.</summary>
-        private void HighlightExtremes(IReadOnlyList<LapDistanceRow> rows)
+        private void HighlightExtremes()
         {
-            for (int i = 0; i < dgvLaps.Rows.Count && i < rows.Count; i++)
+            foreach (DataGridViewRow row in dgvLaps.Rows)
             {
-                if (rows[i].IsLongest)
-                    dgvLaps.Rows[i].DefaultCellStyle.BackColor = Color.FromArgb(220, 245, 220);
-                else if (rows[i].IsShortest)
-                    dgvLaps.Rows[i].DefaultCellStyle.BackColor = Color.FromArgb(252, 226, 226);
+                if (row.DataBoundItem is not LapDistanceRow lap) continue;
+                row.DefaultCellStyle.BackColor =
+                    lap.IsLongest ? Color.FromArgb(220, 245, 220) :
+                    lap.IsShortest ? Color.FromArgb(252, 226, 226) :
+                    Color.Empty;
             }
             dgvLaps.ClearSelection();
+        }
+
+        /// <summary>Сообщение о состоянии фильтра таблицы (вызывается GridFilter.Changed).</summary>
+        private void ShowGridFilterInfo(GridFilter filter, string noun)
+        {
+            string sort = filter.IsSorted
+                ? $" Сортировка: «{filter.SortColumnTitle}» {(filter.SortDescending ? "по убыванию" : "по возрастанию")}."
+                : "";
+
+            if (filter.IsActive)
+                ShowInfo($"Фильтр таблицы: показано {filter.ShownCount} из {filter.TotalCount} {noun}. {filter.Description}.{sort} " +
+                         "Сброс – щелчок по заголовку столбца → «Очистить фильтр».");
+            else
+                ShowInfo($"Фильтр таблицы снят, показано {filter.TotalCount} {noun}.{sort}");
         }
 
         // ------------------------------------------------------------------
@@ -518,7 +577,7 @@ namespace LapDistance
 
                     List<Workout> result = _workoutService.Get(predicate, w => w.Laps);   // Service<Workout>.Get(Predicate<Workout>)
                     total = _workoutService.Count();
-                    workoutBindingSource.DataSource = result.OrderByDescending(w => w.StartTime).ToList();
+                    _entityGridFilter.SetData(result.OrderByDescending(w => w.StartTime).ToList());
                     ShowFilterResult(result.Count, total, "тренировок", lambdaText);
                 }
                 else
@@ -530,7 +589,7 @@ namespace LapDistance
 
                     List<Lap> result = _lapService.Get(predicate, l => l.Workout!);          // Service<Lap>.Get(Predicate<Lap>)
                     total = _lapService.Count();
-                    lapBindingSource.DataSource = result.OrderBy(l => l.WorkoutId).ThenBy(l => l.EndTime).ToList();
+                    _entityGridFilter.SetData(result.OrderBy(l => l.WorkoutId).ThenBy(l => l.EndTime).ToList());
                     ShowFilterResult(result.Count, total, "кругов", lambdaText);
                 }
 
@@ -560,7 +619,7 @@ namespace LapDistance
                 if (SelectedEntityIsWorkout())
                 {
                     Workout? w = _workoutService.GetById(id, w => w.Laps);
-                    workoutBindingSource.DataSource = w == null ? new List<Workout>() : new List<Workout> { w };
+                    _entityGridFilter.SetData(w == null ? new List<Workout>() : new List<Workout> { w });
                     lblFilterResult.Text = w == null
                         ? $"Service<Workout>.GetById({id}) вернул null – тренировки с таким Id нет."
                         : $"Service<Workout>.GetById({id}): {w.ActivityName}, {w.StartTime:dd.MM.yyyy HH:mm}, {w.Distance:N0} м, кругов: {w.Laps.Count}.";
@@ -568,7 +627,7 @@ namespace LapDistance
                 else
                 {
                     Lap? l = _lapService.GetById(id, l => l.Workout!);
-                    lapBindingSource.DataSource = l == null ? new List<Lap>() : new List<Lap> { l };
+                    _entityGridFilter.SetData(l == null ? new List<Lap>() : new List<Lap> { l });
                     lblFilterResult.Text = l == null
                         ? $"Service<Lap>.GetById({id}) вернул null – круга с таким Id нет."
                         : $"Service<Lap>.GetById({id}): круг № {l.Number} ({l.LapType}) тренировки #{l.WorkoutId}, {l.Distance:N0} м.";
@@ -613,7 +672,7 @@ namespace LapDistance
             foreach (Label l in new[] { lblActivity, lblDate, lblDuration, lblDistance, lblEnergy, lblSteps, lblAscent, lblHr, lblSpeed, lblDevice })
                 l.Text = "—";
 
-            lapRowBindingSource.DataSource = null;
+            _lapGridFilter.SetData(null);
             lblSummary.Text = "";
             cmbLapFilter.Items.Clear();
             cmbLapFilter.Enabled = false;

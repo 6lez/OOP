@@ -1,10 +1,8 @@
-using LapDistance;
-using LapDistance.Data;
-using LapDistance.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using LapDistance.Data;
 using LapDistance.Services;
+using LapDistance.Services.Readers;
 
 namespace LapDistance
 {
@@ -30,7 +28,12 @@ namespace LapDistance
             //    получать из контейнера Service<Workout>, Service<Lap> и любой другой Service<T>
             services.AddTransient(typeof(Service<>));
 
-            // 3. Форма, использующая сервисы (получает Service<Workout> и Service<Lap> через конструктор)
+            // 3. Фабрика читателей файлов (ПР5): форма получает её через конструктор
+            //    и не зависит от конкретных классов JsonReader / FitReader
+            services.AddSingleton<WorkoutReaderFactory>();
+
+            // 4. Форма, использующая сервисы (получает Service<Workout>, Service<Lap>
+            //    и WorkoutReaderFactory через конструктор)
             services.AddTransient<MainForm>();
 
             using ServiceProvider serviceProvider = services.BuildServiceProvider();

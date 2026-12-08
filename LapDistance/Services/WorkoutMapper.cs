@@ -1,11 +1,15 @@
 using LapDistance.Data;
 using LapDistance.Models;
+using LapDistance.Services;
+using LapDistance.Data;
+using LapDistance.Models;
 
 namespace LapDistance.Services
 {
     /// <summary>
     /// Преобразует десериализованный JSON-файл Suunto (классы Models)
     /// в сущности базы данных (классы Data): Workout + список Lap.
+    /// Используется реализацией Readers.JsonReader (ПР5).
     /// </summary>
     public static class WorkoutMapper
     {
@@ -45,7 +49,7 @@ namespace LapDistance.Services
                 AvgHeartRate = hr?.Avg is double a ? a * 60 : null,   // Гц -> уд/мин
                 MaxHeartRate = hr?.Max is double m ? m * 60 : null,
                 AvgSpeed = avgSpeed,
-                DeviceName = dev?.Name,
+                DeviceName = dev?.Name is { Length: > 0 } devName ? "Suunto " + devName : null,
                 DeviceSerial = dev?.SerialNumber,
                 DeviceSoftware = dev?.Info?.Software,
                 AutoLapDistance = h.Settings?.AutoLap?.Distance

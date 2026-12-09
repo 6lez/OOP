@@ -26,6 +26,18 @@ namespace LapDistance.UI
             // Reflection: свойства модели и их атрибуты
             List<ColumnMetadata> columns = ColumnMetadata.Read<T>();
 
+            // Ширины в атрибутах заданы в «логических» пикселях (масштаб 100 %, 96 DPI).
+            // На экранах с масштабом 125–200 % шрифт крупнее, поэтому ширину пересчитываем,
+            // а минимальную ширину подбираем так, чтобы самое длинное слово заголовка не обрезалось.
+            float dpiScale = grid.DeviceDpi / 96f;
+            Font headerFont = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
+            int headerPadding = grid.ColumnHeadersDefaultCellStyle.Padding.Horizontal + 10;
+            int MinWidthForTitle(string title) =>
+                title.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                     .Select(word => TextRenderer.MeasureText(word, headerFont).Width)
+                     .DefaultIfEmpty(0)
+                     .Max() + headerPadding;
+
             foreach (ColumnMetadata meta in columns)
             {
                 var column = new DataGridViewTextBoxColumn
@@ -45,17 +57,20 @@ namespace LapDistance.UI
                     SortMode = DataGridViewColumnSortMode.NotSortable
                 };
 
-                // Ширина: из [ColumnWidth]; без атрибута – столбец занимает свободное место
+                // Ширина: из [ColumnWidth] (с учётом масштаба экрана и длины слов заголовка);
+                // без атрибута – столбец занимает свободное место
+                int titleWidth = MinWidthForTitle(meta.Title);
                 if (meta.Width.HasValue)
                 {
+                    int width = Math.Max((int)Math.Round(meta.Width.Value * dpiScale), titleWidth);
                     column.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-                    column.Width = meta.Width.Value;
-                    column.MinimumWidth = Math.Min(meta.Width.Value, 40);
+                    column.MinimumWidth = Math.Min(width, Math.Max(40, titleWidth));
+                    column.Width = width;
                 }
                 else
                 {
                     column.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-                    column.MinimumWidth = 80;
+                    column.MinimumWidth = Math.Max((int)Math.Round(80 * dpiScale), titleWidth);
                 }
 
                 // Формат и выравнивание: из [ColumnFormat] (дополнительный атрибут)
@@ -83,6 +98,7 @@ namespace LapDistance.UI
             grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
             grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+            grid.ScrollBars = ScrollBars.Both;          // если столбцы не помещаются – горизонтальная прокрутка
             grid.DefaultCellStyle.NullValue = "—";
 
             return columns;

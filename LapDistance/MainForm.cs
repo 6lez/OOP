@@ -75,14 +75,15 @@ namespace LapDistance
 
             // ПР4: столбцы таблицы кругов – из атрибутов класса LapDistanceRow (Reflection),
             // данные – через BindingSource
-            GridConfigurator.Configure<LapDistanceRow>(dgvLaps);
-            dgvLaps.DataSource = lapRowBindingSource;
-
-            // Фильтры «как в Excel»: данные в BindingSource теперь кладёт GridFilter.SetData(...)
+            // Фильтры «как в Excel»: данные в BindingSource теперь кладёт GridFilter.SetData(...).
+            // Создаются ДО настройки столбцов, чтобы GridConfigurator учёл отступ под значок фильтра.
             _lapGridFilter = new GridFilter(dgvLaps);
             _lapGridFilter.Changed += (_, _) => ShowGridFilterInfo(_lapGridFilter, "кругов");
             _entityGridFilter = new GridFilter(dgvEntities);
             _entityGridFilter.Changed += (_, _) => ShowGridFilterInfo(_entityGridFilter, "строк");
+
+            GridConfigurator.Configure<LapDistanceRow>(dgvLaps);
+            dgvLaps.DataSource = lapRowBindingSource;
 
             // Подсветка самого длинного/короткого круга – после каждой привязки данных
             // (фильтрация и сортировка меняют порядок строк, поэтому не по индексам, а по объекту строки)
@@ -709,6 +710,11 @@ namespace LapDistance
         {
             txtMessages.ForeColor = SystemColors.ControlText;
             txtMessages.Text = message;
+        }
+
+        private void dgvLaps_CellContentClick(object sender, DataGridViewCellEventArgs e)
+        {
+
         }
     }
 }
